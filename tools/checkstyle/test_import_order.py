@@ -84,12 +84,25 @@ import static org.mockito.Mockito.mock;
 import java.util.List;
 """, True),
         }
+        # Wildcards are banned in src/main only, so these sit below a src/main directory.
+        main_fixtures = {
+            "MainWildcard": "import java.util.*;\n",
+            "MainStaticWildcard": "import static java.util.Map.*;\n",
+        }
         with tempfile.TemporaryDirectory(prefix="floci-import-order-") as directory:
             temporary = Path(directory)
             source = temporary / "src"
             source.mkdir()
             for name, (imports, _) in fixtures.items():
                 (source / f"{name}.java").write_text(
+                    f"package fixtures;\n\n{imports}\nclass {name} {{}}\n",
+                    encoding="utf-8",
+                )
+
+            main = source / "main/java"
+            main.mkdir(parents=True)
+            for name, imports in main_fixtures.items():
+                (main / f"{name}.java").write_text(
                     f"package fixtures;\n\n{imports}\nclass {name} {{}}\n",
                     encoding="utf-8",
                 )
@@ -128,6 +141,7 @@ import java.util.List;
             self.assertTrue(report.exists(), result.stdout + result.stderr)
             checked = {}
             diagnostics = {}
+            star_checked = {}
             for file in ET.parse(report).getroot().findall("file"):
                 name = Path(file.get("name")).stem
                 if name in fixtures:
@@ -136,7 +150,11 @@ import java.util.List;
                         self.assertTrue(error.get("source").endswith(".ImportOrderCheck"))
                     checked[name] = bool(errors)
                     diagnostics[name] = [error.attrib for error in errors]
+                elif name in main_fixtures:
+                    star_checked[name] = [error.get("source").rsplit(".", 1)[-1].split("#")[0]
+                                          for error in file.findall("error")]
             self.assertEqual({name: bad for name, (_, bad) in fixtures.items()}, checked, diagnostics)
+            self.assertEqual({name: ["AvoidStarImportCheck"] for name in main_fixtures}, star_checked)
             self.assertNotEqual(0, result.returncode, "Invalid import fixtures must fail Checkstyle")
 
 
