@@ -10,6 +10,7 @@ import tools.jackson.databind.JsonNode;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.List;
 
 import static io.restassured.RestAssured.given;
@@ -1058,6 +1059,47 @@ class SchedulerIntegrationTest {
             given()
             .when()
                 .delete("/schedules/defaults-schedule");
+        }
+    }
+
+    @Test
+    @Order(52)
+    void datesAreWrittenToTheMillisecond() {
+        try {
+            long before = Instant.now().toEpochMilli();
+            given()
+                .contentType("application/json")
+                .body("""
+                    {
+                        "ScheduleExpression": "rate(1 hour)",
+                        "FlexibleTimeWindow": {"Mode": "OFF"},
+                        "Target": {
+                            "Arn": "arn:aws:sqs:us-east-1:000000000000:millis-queue",
+                            "RoleArn": "arn:aws:iam::000000000000:role/r"
+                        }
+                    }
+                    """)
+            .when()
+                .post("/schedules/millis-schedule")
+            .then()
+                .statusCode(200);
+            long after = Instant.now().toEpochMilli();
+
+            String body = given()
+            .when()
+                .get("/schedules/millis-schedule")
+            .then()
+                .statusCode(200)
+                .body(matchesPattern(".*\"CreationDate\":1\\.\\d{1,12}E9[,}].*"))
+                .body(matchesPattern(".*\"LastModificationDate\":1\\.\\d{1,12}E9[,}].*"))
+                .extract().asString();
+            // A date cut to the second would fall before the request.
+            long created = Math.round(JacksonConfig.jsonMapper().readTree(body).get("CreationDate").asDouble() * 1000);
+            assertThat(created, allOf(greaterThanOrEqualTo(before), lessThanOrEqualTo(after)));
+        } finally {
+            given()
+            .when()
+                .delete("/schedules/millis-schedule");
         }
     }
 
